@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GitSignal — early radar для GitHub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #131722;
+    --line: #1f2734;
+    --ink: #e6edf3;
+    --muted: #8b949e;
+    --accent: #39d353;        /* GitHub green for high velocity */
+    --warn: #f0883e;
+    --hot: #ff5e5e;
+    --cyan: #5fb3f0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--bg); color: var(--ink);
+    min-height: 100vh;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 20px 80px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 32px; }
+  .logo { font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: 22px; letter-spacing: -0.02em; }
+  .logo .pulse { color: var(--accent); }
+  header .ver { font-family: 'JetBrains Mono', monospace; color: var(--muted); font-size: 12px; }
+
+  h1 { font-size: 38px; line-height: 1.15; letter-spacing: -0.025em; font-weight: 800; margin-bottom: 12px; }
+  h1 .green { color: var(--accent); }
+  .lead { color: var(--muted); font-size: 16px; max-width: 640px; margin-bottom: 32px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+
+  .topic-form { display: flex; gap: 8px; }
+  .topic-form input {
+    flex: 1; background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+    padding: 12px 14px; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 14px;
+  }
+  .topic-form input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+  .topic-form button {
+    background: var(--accent); color: var(--bg); border: 0; padding: 12px 20px;
+    border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 14px;
+  }
+  .topic-form button:hover { filter: brightness(1.08); }
+  .topic-form button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .examples { color: var(--muted); font-size: 13px; margin-top: 10px; }
+  .examples b { font-family: 'JetBrains Mono', monospace; color: var(--cyan); cursor: pointer; }
+  .examples b:hover { color: var(--accent); }
+
+  .status { color: var(--muted); font-size: 13px; padding: 8px 0; min-height: 24px; }
+  .status.error { color: var(--hot); }
+  .status.ok { color: var(--accent); }
+
+  .feed { display: grid; gap: 10px; }
+  .repo {
+    display: grid; grid-template-columns: 1fr 80px 100px;
+    gap: 12px; padding: 14px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; align-items: center;
+  }
+  .repo:hover { border-color: var(--accent); }
+  .repo a { color: var(--ink); text-decoration: none; font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+  .repo a:hover { color: var(--accent); }
+  .repo .desc { color: var(--muted); font-size: 13px; margin-top: 4px; max-width: 580px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .repo .meta { color: var(--muted); font-size: 12px; margin-top: 4px; font-family: 'JetBrains Mono', monospace; }
+  .stars { font-family: 'JetBrains Mono', monospace; font-size: 14px; text-align: right; color: var(--muted); }
+  .vscore { font-family: 'JetBrains Mono', monospace; font-weight: 800; text-align: right; padding: 6px 8px; border-radius: 6px; font-size: 14px; }
+  .vscore.cold { background: #1f2734; color: var(--muted); }
+  .vscore.warm { background: rgba(240, 136, 62, 0.15); color: var(--warn); }
+  .vscore.hot { background: rgba(255, 94, 94, 0.18); color: var(--hot); }
+  .vscore.fire { background: rgba(57, 211, 83, 0.18); color: var(--accent); }
+  .delta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  @media (max-width: 640px) {
+    .repo { grid-template-columns: 1fr 80px; }
+    .repo .vscore-cell { display: none; }
+  }
+
+  .topics-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .chip {
+    background: var(--bg); border: 1px solid var(--line); color: var(--cyan);
+    padding: 4px 10px; border-radius: 999px; font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+
+  details.tg { margin-top: 24px; }
+  details.tg summary { cursor: pointer; color: var(--cyan); font-size: 14px; padding: 8px 0; font-weight: 600; }
+  details.tg .body { padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; }
+  details.tg input { background: var(--bg); border: 1px solid var(--line); color: var(--ink); padding: 8px 12px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 13px; width: 200px; margin-right: 8px; }
+  details.tg button { background: var(--cyan); color: var(--bg); border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 700; }
+  details.tg ol { margin: 12px 0 12px 20px; color: var(--muted); font-size: 13px; }
+  details.tg code { background: var(--bg); padding: 1px 6px; border-radius: 4px; font-family: 'JetBrains Mono', monospace; color: var(--cyan); }
+
+  footer { text-align: center; color: var(--muted); margin-top: 60px; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
+  footer a { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">git<span class="pulse">signal</span></div>
+    <div class="ver">v0.1.0 · early-warning radar</div>
+  </header>
+
+  <h1>Лови GitHub-репо <span class="green">до того как они взорвутся.</span></h1>
+  <p class="lead">
+    Подписываешься на topic — мы отслеживаем star-velocity / fork-rate / contributor-influx.
+    Когда что-то взлетает в 2× быстрее обычного — алерт в Telegram. До того как оно попадёт в Trending.
+  </p>
+
+  <div class="panel">
+    <form class="topic-form" id="topic-form">
+      <input id="topic-input" placeholder="topic, например: langchain, mcp, rust-cli, react-native" autocomplete="off" required>
+      <button type="submit" id="add-btn">Добавить и посмотреть</button>
+    </form>
+    <div class="examples">
+      Попробуй:
+      <b data-topic="langchain">langchain</b>
+      <b data-topic="mcp">mcp</b>
+      <b data-topic="agents">agents</b>
+      <b data-topic="rust">rust</b>
+      <b data-topic="vector-database">vector-database</b>
+    </div>
+    <div class="topics-bar" id="topics-bar"></div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="feed" id="feed"></div>
+
+  <details class="tg">
+    <summary>📲 Получать алерты в Telegram (опционально)</summary>
+    <div class="body">
+      <ol>
+        <li>Открой <a href="https://t.me/userinfobot" target="_blank" style="color:var(--cyan)">@userinfobot</a> — получи свой <code>chat_id</code></li>
+        <li>Найди нашего бота (имя задаёт админ) и нажми <code>/start</code></li>
+        <li>Вставь сюда свой chat_id и подпишись на текущий topic:</li>
+      </ol>
+      <input id="chat-id" placeholder="chat_id (число)" type="number">
+      <button id="sub-btn">Подписаться на алерты</button>
+    </div>
+  </details>
+
+  <footer>
+    GitSignal · powered by GitHub API · velocity = 24h_stars / baseline_7d ·
+    <a href="/api/health">/api/health</a>
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const status = $('status');
+const feed = $('feed');
+const topicsBar = $('topics-bar');
+let currentTopic = null;
+
+async function fetchJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try { const d = await r.json(); msg = d.detail || msg; } catch {}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+function setStatus(msg, kind = '') {
+  status.textContent = msg;
+  status.className = 'status ' + kind;
+}
+
+function vscoreClass(s) {
+  if (s >= 5) return 'fire';
+  if (s >= 2) return 'hot';
+  if (s >= 1) return 'warm';
+  return 'cold';
+}
+
+async function loadTopics() {
+  try {
+    const list = await fetchJSON('/api/topics');
+    topicsBar.innerHTML = '';
+    list.forEach(t => {
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (t.topic === currentTopic ? ' active' : '');
+      chip.textContent = t.topic;
+      chip.onclick = () => loadFeed(t.topic);
+      topicsBar.appendChild(chip);
+    });
+  } catch (e) { /* ignore */ }
+}
+
+async function loadFeed(topic) {
+  currentTopic = topic;
+  setStatus(`Тяну фид по #${topic}…`);
+  feed.innerHTML = '';
+  await loadTopics();
+  try {
+    const data = await fetchJSON(`/api/feed/${encodeURIComponent(topic)}?limit=25`);
+    if (!data.repos.length) {
+      setStatus(`По #${topic} пока нет данных. Повторный crawl запустится через час, или добавь topic снова чтобы пнуть.`, 'ok');
+      return;
+    }
+    setStatus(`Топ ${data.repos.length} репо по velocity в #${topic}`, 'ok');
+    feed.innerHTML = data.repos.map(r => `
+      <div class="repo">
+        <div>
+          <a href="${r.url || '#'}" target="_blank" rel="noopener">${r.repo_full_name}</a>
+          <div class="desc">${(r.description || '—').replace(/</g, '&lt;')}</div>
+          <div class="meta">${r.language || '—'} · forks ${r.forks.toLocaleString()}</div>
+        </div>
+        <div class="stars">⭐ ${r.stars.toLocaleString()}<div class="delta">+${r.velocity_24h}/24ч</div></div>
+        <div class="vscore-cell">
+          <div class="vscore ${vscoreClass(r.velocity_score)}">×${r.velocity_score.toFixed(1)}</div>
+          <div class="delta" style="text-align:right">baseline ${r.baseline_24h.toFixed(1)}/д</div>
+        </div>
+      </div>`).join('');
+  } catch (e) {
+    setStatus('Ошибка: ' + e.message, 'error');
+  }
+}
+
+$('topic-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const topic = $('topic-input').value.trim().toLowerCase();
+  if (!topic) return;
+  const btn = $('add-btn');
+  btn.disabled = true; setStatus(`Добавляю #${topic} и тяну первые репо…`);
+  try {
+    const r = await fetchJSON('/api/topics', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({topic}),
+    });
+    setStatus(`OK, snapshot ${r.initial_repos_snapshotted} репо. Velocity-данные накопятся через 24ч.`, 'ok');
+    $('topic-input').value = '';
+    await loadFeed(topic);
+  } catch (e) { setStatus('Ошибка: ' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+});
+
+document.querySelectorAll('.examples b').forEach(b => {
+  b.onclick = () => {
+    $('topic-input').value = b.dataset.topic;
+    $('topic-form').dispatchEvent(new Event('submit'));
+  };
+});
+
+$('sub-btn').addEventListener('click', async () => {
+  const cid = parseInt($('chat-id').value, 10);
+  if (!cid || !currentTopic) {
+    setStatus('Сначала выбери topic + введи chat_id', 'error');
+    return;
+  }
+  try {
+    await fetchJSON('/api/subscribe', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({telegram_chat_id: cid, topics: [currentTopic]}),
+    });
+    setStatus(`Подписка оформлена на #${currentTopic}. Жди алерт когда что-то взлетит.`, 'ok');
+  } catch (e) { setStatus('Ошибка: ' + e.message, 'error'); }
+});
+
+loadTopics();
+</script>
+</body>
+</html>
