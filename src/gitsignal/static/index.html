@@ -90,6 +90,39 @@
   }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
   .chip.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+  .chip .x {
+    display: none; color: var(--hot); font-weight: 800; padding: 0 2px; cursor: pointer;
+    font-size: 14px; line-height: 1;
+  }
+  .chip:hover .x { display: inline; }
+  .chip .preview {
+    display: none; color: var(--warn); cursor: pointer; padding: 0 2px;
+  }
+  .chip:hover .preview { display: inline; }
+
+  /* Modal */
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 50;
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-back.open { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    max-width: 640px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 24px;
+  }
+  .modal h2 { font-family: 'JetBrains Mono', monospace; font-size: 18px; margin-bottom: 8px; }
+  .modal .close { float: right; color: var(--muted); cursor: pointer; font-size: 20px; line-height: 1; }
+  .modal .close:hover { color: var(--hot); }
+  .modal .desc-full { color: var(--muted); font-size: 14px; margin: 12px 0; line-height: 1.6; }
+  .modal .stats { display: flex; gap: 16px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--cyan); margin-bottom: 12px; }
+  .modal svg { width: 100%; height: 80px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+  .modal .watch-btn {
+    background: var(--accent); color: var(--bg); border: 0; padding: 10px 16px;
+    border-radius: 6px; font-weight: 700; cursor: pointer; margin-top: 8px;
+  }
+  .modal .watch-btn.pinned { background: var(--warn); }
+  .repo { cursor: pointer; }
 
   details.tg { margin-top: 24px; }
   details.tg summary { cursor: pointer; color: var(--cyan); font-size: 14px; padding: 8px 0; font-weight: 600; }
@@ -107,7 +140,7 @@
 <div class="wrap">
   <header>
     <div class="logo">git<span class="pulse">signal</span></div>
-    <div class="ver">v0.1.0 · early-warning radar</div>
+    <div class="ver">v0.1.1 · weighted velocity</div>
   </header>
 
   <h1>Лови GitHub-репо <span class="green">до того как они взорвутся.</span></h1>
@@ -149,9 +182,21 @@
   </details>
 
   <footer>
-    GitSignal · powered by GitHub API · velocity = 24h_stars / baseline_7d ·
+    GitSignal · powered by GitHub API · weighted velocity = 0.5·stars_score + 0.5·forks_score ·
     <a href="/api/health">/api/health</a>
   </footer>
+</div>
+
+<div class="modal-back" id="modal-back">
+  <div class="modal" id="modal">
+    <span class="close" id="modal-close">×</span>
+    <h2 id="modal-title">—</h2>
+    <div class="stats" id="modal-stats"></div>
+    <div class="desc-full" id="modal-desc">—</div>
+    <svg id="modal-sparkline" viewBox="0 0 600 80" preserveAspectRatio="none"></svg>
+    <div id="modal-footer"></div>
+    <button class="watch-btn" id="modal-watch">★ Add to watchlist</button>
+  </div>
 </div>
 
 <script>
@@ -187,14 +232,57 @@ async function loadTopics() {
   try {
     const list = await fetchJSON('/api/topics');
     topicsBar.innerHTML = '';
-    list.forEach(t => {
+    list.filter(t => t.enabled).forEach(t => {
       const chip = document.createElement('span');
       chip.className = 'chip' + (t.topic === currentTopic ? ' active' : '');
-      chip.textContent = t.topic;
-      chip.onclick = () => loadFeed(t.topic);
+      const label = document.createElement('span');
+      label.textContent = t.topic;
+      label.onclick = () => loadFeed(t.topic);
+      chip.appendChild(label);
+
+      const preview = document.createElement('span');
+      preview.className = 'preview';
+      preview.title = 'Что придёт в Telegram?';
+      preview.textContent = '🔍';
+      preview.onclick = (e) => { e.stopPropagation(); previewAlerts(t.topic); };
+      chip.appendChild(preview);
+
+      const x = document.createElement('span');
+      x.className = 'x';
+      x.textContent = '×';
+      x.title = 'Удалить topic';
+      x.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Удалить #${t.topic}? (purge=history)`)) return;
+        const purge = confirm('Также удалить всю историю snapshots? OK=yes, Cancel=no');
+        try {
+          await fetchJSON(`/api/topics/${encodeURIComponent(t.topic)}?purge=${purge}`, { method: 'DELETE' });
+          setStatus(`#${t.topic} удалён`, 'ok');
+          if (currentTopic === t.topic) { currentTopic = null; feed.innerHTML = ''; }
+          await loadTopics();
+        } catch (err) { setStatus('Ошибка: ' + err.message, 'error'); }
+      };
+      chip.appendChild(x);
+
       topicsBar.appendChild(chip);
     });
   } catch (e) { /* ignore */ }
+}
+
+async function previewAlerts(topic) {
+  setStatus(`Проверяю что отправится по #${topic}…`);
+  try {
+    const r = await fetchJSON('/api/alerts/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({topic}),
+    });
+    if (!r.alertable.length) {
+      setStatus(`#${topic}: сейчас ничего бы не ушло (threshold v≥${r.threshold_velocity}, stars≥${r.threshold_min_stars}). Из ${r.candidates_total} кандидатов.`, 'ok');
+    } else {
+      const names = r.alertable.map(x => x.repo_full_name).join(', ');
+      setStatus(`#${topic}: в Telegram ушло бы ${r.alertable.length} — ${names}`, 'ok');
+    }
+  } catch (e) { setStatus('Ошибка preview: ' + e.message, 'error'); }
 }
 
 async function loadFeed(topic) {
@@ -210,18 +298,21 @@ async function loadFeed(topic) {
     }
     setStatus(`Топ ${data.repos.length} репо по velocity в #${topic}`, 'ok');
     feed.innerHTML = data.repos.map(r => `
-      <div class="repo">
+      <div class="repo" data-repo="${r.repo_full_name}">
         <div>
-          <a href="${r.url || '#'}" target="_blank" rel="noopener">${r.repo_full_name}</a>
+          <a href="${r.url || '#'}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${r.repo_full_name}</a>
           <div class="desc">${(r.description || '—').replace(/</g, '&lt;')}</div>
-          <div class="meta">${r.language || '—'} · forks ${r.forks.toLocaleString()}</div>
+          <div class="meta">${r.language || '—'} · forks ${r.forks.toLocaleString()} (+${r.velocity_24h_forks||0}/24ч)</div>
         </div>
         <div class="stars">⭐ ${r.stars.toLocaleString()}<div class="delta">+${r.velocity_24h}/24ч</div></div>
         <div class="vscore-cell">
           <div class="vscore ${vscoreClass(r.velocity_score)}">×${r.velocity_score.toFixed(1)}</div>
-          <div class="delta" style="text-align:right">baseline ${r.baseline_24h.toFixed(1)}/д</div>
+          <div class="delta" style="text-align:right">S ${r.stars_score?.toFixed(1)||'–'} · F ${r.forks_score?.toFixed(1)||'–'}</div>
         </div>
       </div>`).join('');
+    feed.querySelectorAll('.repo').forEach(el => {
+      el.addEventListener('click', () => openRepoModal(el.dataset.repo));
+    });
   } catch (e) {
     setStatus('Ошибка: ' + e.message, 'error');
   }
@@ -268,6 +359,92 @@ $('sub-btn').addEventListener('click', async () => {
     setStatus(`Подписка оформлена на #${currentTopic}. Жди алерт когда что-то взлетит.`, 'ok');
   } catch (e) { setStatus('Ошибка: ' + e.message, 'error'); }
 });
+
+// ---------- Repo detail modal ----------
+const WATCH_KEY = 'gitsignal.watchlist';
+function getWatchlist() {
+  try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]'); } catch { return []; }
+}
+function setWatchlist(list) { localStorage.setItem(WATCH_KEY, JSON.stringify(list)); }
+
+function buildSparkline(snapshots) {
+  const svg = $('modal-sparkline');
+  svg.innerHTML = '';
+  if (!snapshots || snapshots.length < 2) {
+    svg.innerHTML = '<text x="300" y="40" fill="#8b949e" text-anchor="middle" font-family="monospace" font-size="12">нет истории (нужно 2+ snapshot)</text>';
+    return;
+  }
+  // last 30 days
+  const now = Math.floor(Date.now()/1000);
+  const cutoff = now - 30*86400;
+  const pts = snapshots.filter(s => s.ts >= cutoff);
+  const use = pts.length >= 2 ? pts : snapshots.slice(-Math.max(2, snapshots.length));
+  const xs = use.map(s => s.ts);
+  const ys = use.map(s => s.stars);
+  const xmin = xs[0], xmax = xs[xs.length-1];
+  const ymin = Math.min(...ys), ymax = Math.max(...ys);
+  const xr = Math.max(1, xmax - xmin), yr = Math.max(1, ymax - ymin);
+  const poly = use.map(s => {
+    const x = ((s.ts - xmin) / xr) * 580 + 10;
+    const y = 70 - ((s.stars - ymin) / yr) * 60;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  svg.innerHTML = `
+    <polyline points="${poly}" fill="none" stroke="#39d353" stroke-width="2"/>
+    <text x="10" y="14" fill="#8b949e" font-family="monospace" font-size="10">${ymax} ⭐</text>
+    <text x="10" y="76" fill="#8b949e" font-family="monospace" font-size="10">${ymin} ⭐</text>
+  `;
+}
+
+async function openRepoModal(fullName) {
+  const [owner, name] = fullName.split('/');
+  $('modal-title').textContent = fullName;
+  $('modal-desc').textContent = 'Загружаю…';
+  $('modal-stats').textContent = '';
+  $('modal-sparkline').innerHTML = '';
+  $('modal-back').classList.add('open');
+
+  let data;
+  try {
+    data = await fetchJSON(`/api/repos/${owner}/${name}/history`);
+  } catch (e) {
+    $('modal-desc').textContent = 'Ошибка: ' + e.message;
+    return;
+  }
+  $('modal-desc').textContent = data.description || '(no description)';
+  const latest = data.snapshots[data.snapshots.length-1];
+  const first = data.snapshots[0];
+  $('modal-stats').innerHTML = `
+    <span>⭐ ${latest.stars.toLocaleString()}</span>
+    <span>🍴 ${latest.forks.toLocaleString()}</span>
+    <span>${data.language || '—'}</span>
+    <span>${data.snapshots.length} snapshots</span>
+  `;
+  $('modal-footer').innerHTML = `<a href="${data.url}" target="_blank" style="color:var(--cyan);font-family:monospace;font-size:12px">${data.url}</a>`;
+  buildSparkline(data.snapshots);
+
+  const wl = getWatchlist();
+  const btn = $('modal-watch');
+  const update = () => {
+    const pinned = getWatchlist().includes(fullName);
+    btn.textContent = pinned ? '★ Убрать из watchlist' : '★ Add to watchlist';
+    btn.classList.toggle('pinned', pinned);
+  };
+  update();
+  btn.onclick = async () => {
+    const list = getWatchlist();
+    const i = list.indexOf(fullName);
+    if (i >= 0) { list.splice(i, 1); setWatchlist(list); }
+    else {
+      list.push(fullName); setWatchlist(list);
+      try { await fetch(`/api/watchlist/${owner}/${name}`, { method: 'POST' }); } catch {}
+    }
+    update();
+  };
+}
+
+$('modal-close').onclick = () => $('modal-back').classList.remove('open');
+$('modal-back').onclick = (e) => { if (e.target.id === 'modal-back') $('modal-back').classList.remove('open'); };
 
 loadTopics();
 </script>

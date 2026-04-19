@@ -1,4 +1,4 @@
-"""Feed builder: pulls snapshots per topic, ranks by velocity."""
+"""Feed builder: pulls snapshots per topic, ranks by weighted velocity."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -24,11 +24,12 @@ async def build_feed(topic: str, limit: int = 20) -> list[HotRepo]:
         await db.close()
 
     by_repo: dict[str, dict] = {}
-    snaps_by_repo: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    star_snaps: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    fork_snaps: dict[str, list[tuple[int, int]]] = defaultdict(list)
     for row in rows:
         name = row["repo_full_name"]
-        snaps_by_repo[name].append((row["ts"], row["stars"]))
-        # latest meta wins — last loop iteration overwrites
+        star_snaps[name].append((row["ts"], row["stars"]))
+        fork_snaps[name].append((row["ts"], row["forks"]))
         by_repo[name] = {
             "repo_full_name": name,
             "url": row["url"],
@@ -38,6 +39,7 @@ async def build_feed(topic: str, limit: int = 20) -> list[HotRepo]:
         }
     repos_with_meta = []
     for name, meta in by_repo.items():
-        meta["snapshots"] = snaps_by_repo[name]
+        meta["snapshots"] = star_snaps[name]
+        meta["forks_snapshots"] = fork_snaps[name]
         repos_with_meta.append(meta)
     return rank_hot(repos_with_meta, limit=limit)

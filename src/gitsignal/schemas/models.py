@@ -32,7 +32,11 @@ class HotRepo(BaseModel):
     forks: int
     velocity_24h: int = Field(description="Star delta in last 24h")
     baseline_24h: float = Field(description="Average daily star delta over last 7d")
-    velocity_score: float = Field(description="ratio = velocity_24h / max(baseline_24h, 0.5)")
+    stars_score: float = Field(default=0.0, description="v24h_stars / max(baseline_7d, 0.5)")
+    velocity_24h_forks: int = Field(default=0, description="Fork delta in last 24h")
+    baseline_forks_24h: float = Field(default=0.0, description="Average daily fork delta over last 7d")
+    forks_score: float = Field(default=0.0, description="v24h_forks / max(baseline_7d, 0.3)")
+    velocity_score: float = Field(description="Weighted: 0.5*stars_score + 0.5*forks_score")
     snapshots: list[tuple[int, int]] = Field(
         default_factory=list,
         description="[(unix_ts, stars), ...] for sparkline rendering",

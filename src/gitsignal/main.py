@@ -11,11 +11,13 @@ from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
 from gitsignal import __version__
-from gitsignal.api import feed, health, subscribe, topics
+from gitsignal.api import alerts as alerts_api
+from gitsignal.api import feed, health, repos, subscribe, topics, watchlist
 from gitsignal.core.config import settings
 from gitsignal.core.database import init_db
 from gitsignal.services.alerts import dispatch_alerts_for_all_topics
@@ -75,10 +77,20 @@ def create_app() -> FastAPI:
         version=__version__,
         lifespan=lifespan,
     )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.include_router(health.router, prefix="/api")
     app.include_router(topics.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")
     app.include_router(subscribe.router, prefix="/api")
+    app.include_router(repos.router, prefix="/api")
+    app.include_router(alerts_api.router, prefix="/api")
+    app.include_router(watchlist.router, prefix="/api")
     app.mount("/", StaticFiles(directory="src/gitsignal/static", html=True), name="static")
     return app
 
